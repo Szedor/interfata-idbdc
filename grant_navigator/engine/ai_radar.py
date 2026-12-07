@@ -1,476 +1,713 @@
-# grant_navigator/engine/ai_radar.py
-"""
-Sectiunea 2 — Radar Finantari vers.3
+# =========================================================
+# TAB 3 — RAPOARTE ȘI ANALIZĂ
+# Fișier nou — construit integral de la zero
+# =========================================================
 
-- 10 surse fixe definitive
-- Web search live la activarea tab-ului — ultimele apeluri active per sursa
-- Cache in session_state pe durata sesiunii
-- Carduri colapsabile: click pe sursa — 4-5 apeluri cu deadline, buget, link
-- Camp custom: cauta orice program necunoscut
-- AI Matching cu profilul real UPT
-- Afisare in limba originala a sursei
-"""
+import io
+from datetime import date, datetime
 
+import pandas as pd
 import streamlit as st
-import json
-import requests
+import matplotlib.pyplot as plt
 from supabase import Client
 
-from grant_navigator.engine.ai_core import (
-    _call_claude,
-    _get_api_key,
-    safe_fetch,
-    df_to_context,
-    MODEL_FAST,
-    CLAUDE_API_URL,
-)
 
+TABLE_CONFIG = {
+    "base_contracte_cep": {
+        "label": "📄 Contracte CEP",
+        "categorie": "Contracte",
+        "subcategorie": "CEP",
+    },
+    "base_contracte_terti": {
+        "label": "📄 Contracte TERȚI",
+        "categorie": "Contracte",
+        "subcategorie": "TERȚI",
+    },
+    "base_contracte_speciale": {
+        "label": "📄 Contracte SPECIALE",
+        "categorie": "Contracte",
+        "subcategorie": "SPECIALE",
+    },
+    "base_proiecte_fdi": {
+        "label": "🔬 Proiecte FDI",
+        "categorie": "Proiecte",
+        "subcategorie": "FDI",
+    },
+    "base_proiecte_pncdi": {
+        "label": "🔬 Proiecte PNCDI",
+        "categorie": "Proiecte",
+        "subcategorie": "PNCDI",
+    },
+    "base_proiecte_pnrr": {
+        "label": "🔬 Proiecte PNRR",
+        "categorie": "Proiecte",
+        "subcategorie": "PNRR",
+    },
+    "base_proiecte_internationale": {
+        "label": "🌍 Proiecte Internaționale",
+        "categorie": "Proiecte",
+        "subcategorie": "Internaționale",
+    },
+    "base_proiecte_interreg": {
+        "label": "🌍 Proiecte INTERREG",
+        "categorie": "Proiecte",
+        "subcategorie": "INTERREG",
+    },
+    "base_proiecte_noneu": {
+        "label": "🌍 Proiecte NON-EU",
+        "categorie": "Proiecte",
+        "subcategorie": "NON-EU",
+    },
+    "base_proiecte_see": {
+        "label": "🌍 Proiecte SEE",
+        "categorie": "Proiecte",
+        "subcategorie": "SEE",
+    },
+    "base_evenimente_stiintifice": {
+        "label": "🎓 Evenimente Științifice",
+        "categorie": "Evenimente",
+        "subcategorie": "Științifice",
+    },
+    "base_prop_industr": {
+        "label": "💡 Proprietate Industrială",
+        "categorie": "Proprietate Industrială",
+        "subcategorie": "PI",
+    },
+}
 
-# =========================================================
-# CELE 10 SURSE FIXE
-# =========================================================
+ALL_TABLES = list(TABLE_CONFIG.keys())
 
-SURSE_FIXE = [
-    {
-        "id":    "mec",
-        "nume":  "Ministerul Educatiei si Cercetarii",
-        "desc":  "UEFISCDI — PNCDI, PNRR, FDI, CNFIS si alte programe nationale",
-        "url":   "https://uefiscdi.gov.ro",
-        "query": "UEFISCDI apeluri active finantare cercetare PNCDI FDI 2025",
-    },
-    {
-        "id":    "mipe",
-        "nume":  "Ministerul Investitiilor si Proiectelor Europene",
-        "desc":  "Fonduri europene structurale si de coeziune — apeluri active",
-        "url":   "https://mfe.gov.ro",
-        "query": "Ministerul Investitiilor Proiecte Europene apeluri active fonduri europene 2025",
-    },
-    {
-        "id":    "mdlpa",
-        "nume":  "Ministerul Dezvoltarii, Lucrarilor Publice si Administratiei",
-        "desc":  "Programe de dezvoltare regionala si infrastructura",
-        "url":   "https://www.mdlpa.ro",
-        "query": "Ministerul Dezvoltarii apeluri finantare proiecte 2025",
-    },
-    {
-        "id":    "eu_funding",
-        "nume":  "EU Funding & Tenders Portal",
-        "desc":  "Portalul oficial al Comisiei Europene — toate apelurile UE deschise",
-        "url":   "https://ec.europa.eu/info/funding-tenders/opportunities/portal/screen/home",
-        "query": "EU Funding Tenders Portal open calls research innovation 2025",
-    },
-    {
-        "id":    "eu_calls",
-        "nume":  "EU Calls",
-        "desc":  "Agregator apeluri europene — Horizon Europe, ERC, MSCA, EIC",
-        "url":   "https://eucalls.net",
-        "query": "Horizon Europe ERC MSCA EIC open calls deadline 2025",
-    },
-    {
-        "id":    "interreg",
-        "nume":  "Interreg EU",
-        "desc":  "Cooperare teritoriala europeana — programe transnationale si transfrontaliere",
-        "url":   "https://www.interreg.eu",
-        "query": "Interreg EU open calls cooperation programme 2025",
-    },
-    {
-        "id":    "esa",
-        "nume":  "European Space Agency",
-        "desc":  "ESA — apeluri pentru cercetare spatiala, ESA BIC Romania",
-        "url":   "https://www.esa.int",
-        "query": "ESA European Space Agency open calls tenders funding 2025",
-    },
-    {
-        "id":    "eureka",
-        "nume":  "Eureka",
-        "desc":  "Retea europeana de inovare — proiecte colaborative industrie-cercetare",
-        "url":   "https://www.eurekanetwork.org",
-        "query": "Eureka network open calls funding innovation projects 2025",
-    },
-    {
-        "id":    "nato",
-        "nume":  "Funding NATO & Security Action for Europe (SAFE)",
-        "desc":  "NATO Science for Peace, SAFE — finantari securitate si cercetare",
-        "url":   "https://www.nato.int/cps/en/natohq/topics_85373.htm",
-        "query": "NATO Science Peace Security funding calls grants 2025",
-    },
-    {
-        "id":    "eea",
-        "nume":  "EEA Grants",
-        "desc":  "Granturi SEE si Norvegia — cercetare, inovare, mediu, educatie",
-        "url":   "https://eeagrants.org",
-        "query": "EEA Norway Grants open calls research Romania 2025",
-    },
+TITLE_FIELDS = [
+    "titlul_proiect",
+    "titlu_proiect",
+    "titlul_eveniment",
+    "titlul",
+    "denumire",
+    "obiect_contract",
+    "denumire_completa",
 ]
 
+STATUS_FIELDS = [
+    "status_contract_proiect",
+    "status_document",
+    "status_personal",
+    "status_activ",
+]
 
-# =========================================================
-# WEB SEARCH + CLAUDE — extragere apeluri per sursa
-# =========================================================
+PERSON_FIELDS = [
+    "persoana_contact",
+    "nume_prenume",
+    "director_proiect",
+    "coordonator",
+    "responsabil_idbdc",
+]
 
-def _extract_calls_for_source(sursa: dict) -> list[dict]:
-    """
-    Face web search si extrage apelurile active pentru o sursa,
-    returnand o lista structurata JSON.
-    """
-    api_key = _get_api_key()
-    headers = {
-        "Content-Type": "application/json",
-        "x-api-key": api_key,
-        "anthropic-version": "2023-06-01",
-    }
+ENTITY_FIELDS = [
+    "denumire_beneficiar",
+    "denumire_titular",
+    "denumire_institutie",
+    "facultate",
+    "denumire_departament",
+    "acronim_departament",
+    "parteneri",
+    "institutii_organizare",
+]
 
-    system = (
-        "You are a research funding specialist. "
-        "Search the web for active/open funding calls from a specific source "
-        "and return ONLY a valid JSON array. No explanations, no markdown, just JSON.\n\n"
-        "Each item must have exactly these fields:\n"
-        "- title: exact name of the call/programme in original language\n"
-        "- deadline: deadline date as found (e.g. '15 March 2025', 'Rolling', 'TBD')\n"
-        "- budget: funding amount as found (e.g. 'up to 1.5M EUR', 'variabil')\n"
-        "- link: direct URL to the call page\n"
-        "- status: 'Open', 'Forthcoming', or 'Closed'\n\n"
-        "Return maximum 5 calls. If none found return [].\n"
-        "CRITICAL: Return ONLY valid JSON array, nothing else."
-    )
+VALUE_FIELDS = [
+    "valoare_totala_contract",
+    "valoare_anuala_contract",
+    "cost_total_proiect",
+    "cost_proiect_upt",
+    "suma_solicitata",
+    "suma_solicitata_fdi",
+    "suma_aprobata",
+    "suma_aprobata_mec",
+    "contributie_ue_total_proiect",
+    "contributie_ue_proiect_upt",
+    "cofinantare_totala_contract",
+    "cofinantare_anuala_contract",
+    "cofinantare_upt_fdi",
+]
 
-    user_msg = (
-        f"Find active/open funding calls from: {sursa['nume']}\n"
-        f"Official URL: {sursa['url']}\n"
-        f"Search hint: {sursa['query']}\n\n"
-        f"Return JSON array only, in original language of the source."
-    )
+DATE_FIELDS = [
+    "data_inceput",
+    "data_sfarsit",
+    "data_contract",
+    "data_apel",
+    "data_depozit_cerere",
+    "data_oficiala_acordare",
+    "data_inceput_rol",
+    "data_sfarsit_rol",
+    "data_inceput_valabilitate",
+    "data_sfarsit_valabilitate",
+]
 
-    payload = {
-        "model": MODEL_FAST,
-        "max_tokens": 1200,
-        "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 4}],
-        "system": system,
-        "messages": [{"role": "user", "content": user_msg}],
-    }
+GROUP_DIMENSIONS = {
+    "Sursă": "Sursa",
+    "Tip": "Tip",
+    "Subtip": "Subtip",
+    "An referință": "an_referinta",
+    "Status": "status_rezolvat",
+    "Persoană": "persoana_relevanta",
+    "Entitate": "entitate_relevanta",
+}
 
+REPORT_PRESETS = {
+    "Distribuție pe categorii": {
+        "group_by": "Sursă",
+        "measure": "Număr înregistrări",
+        "top_n": 20,
+        "chart": "Bară",
+    },
+    "Distribuție pe ani": {
+        "group_by": "An referință",
+        "measure": "Număr înregistrări",
+        "top_n": 50,
+        "chart": "Linie",
+    },
+    "Distribuție pe status": {
+        "group_by": "Status",
+        "measure": "Număr înregistrări",
+        "top_n": 20,
+        "chart": "Bară",
+    },
+    "Top persoane": {
+        "group_by": "Persoană",
+        "measure": "Număr înregistrări",
+        "top_n": 15,
+        "chart": "Bară",
+    },
+    "Top entități": {
+        "group_by": "Entitate",
+        "measure": "Număr înregistrări",
+        "top_n": 15,
+        "chart": "Bară",
+    },
+    "Valoare totală pe categorii": {
+        "group_by": "Sursă",
+        "measure": "Sumă valori",
+        "top_n": 20,
+        "chart": "Bară",
+    },
+    "Valoare totală pe ani": {
+        "group_by": "An referință",
+        "measure": "Sumă valori",
+        "top_n": 50,
+        "chart": "Linie",
+    },
+}
+
+
+def _safe_text(v) -> str:
+    if v is None:
+        return ""
+    s = str(v).strip()
+    if s.lower() in ("nan", "none"):
+        return ""
+    return s
+
+
+def _first_nonempty(row, fields):
+    for f in fields:
+        if f in row:
+            v = _safe_text(row.get(f))
+            if v:
+                return v
+    return ""
+
+
+def _try_parse_date(v):
+    if v is None:
+        return pd.NaT
+    if isinstance(v, (datetime, date)):
+        return pd.to_datetime(v, errors="coerce")
+    s = str(v).strip()
+    if not s:
+        return pd.NaT
+    return pd.to_datetime(s, errors="coerce", dayfirst=True)
+
+
+def _normalize_numeric_string(s: str) -> str:
+    s = s.replace(" ", "")
+    if not s:
+        return s
+    if "," in s and "." in s:
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    else:
+        if "," in s:
+            s = s.replace(".", "").replace(",", ".")
+    return s
+
+
+def _to_float(v):
+    if v is None:
+        return None
+    s = _safe_text(v)
+    if not s:
+        return None
     try:
-        resp = requests.post(CLAUDE_API_URL, headers=headers, json=payload, timeout=50)
-        resp.raise_for_status()
-        data = resp.json()
+        return float(_normalize_numeric_string(s))
+    except Exception:
+        return None
 
-        full_text = ""
-        for block in data.get("content", []):
-            if block.get("type") == "text":
-                full_text += block.get("text", "")
 
-        full_text = full_text.strip()
-        if "```" in full_text:
-            parts = full_text.split("```")
-            for part in parts:
-                if "[" in part and "{" in part:
-                    full_text = part.replace("json", "").strip()
+def _format_number_ro(v: float, decimals: int = 2) -> str:
+    if decimals == 0:
+        return f"{int(round(v)):,}".replace(",", ".")
+    return f"{v:,.{decimals}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _fetch_table_all(supabase: Client, table: str, page_size: int = 1000, max_rows: int = 20000):
+    all_rows = []
+    start = 0
+
+    while start < max_rows:
+        end = min(start + page_size - 1, max_rows - 1)
+        try:
+            res = supabase.table(table).select("*").range(start, end).execute()
+            batch = res.data or []
+        except Exception:
+            batch = []
+
+        if not batch:
+            break
+
+        all_rows.extend(batch)
+
+        if len(batch) < page_size:
+            break
+
+        start += page_size
+
+    return all_rows
+
+
+def _rows_to_df(rows, table_name: str) -> pd.DataFrame:
+    if not rows:
+        return pd.DataFrame()
+
+    df = pd.DataFrame(rows).copy()
+    cfg = TABLE_CONFIG.get(table_name, {})
+
+    df["Sursa"] = cfg.get("label", table_name)
+    df["Tip"] = cfg.get("categorie", "")
+    df["Subtip"] = cfg.get("subcategorie", "")
+    df["titlu_rezolvat"] = df.apply(lambda r: _first_nonempty(r, TITLE_FIELDS), axis=1)
+    df["status_rezolvat"] = df.apply(lambda r: _first_nonempty(r, STATUS_FIELDS), axis=1)
+    df["persoana_relevanta"] = df.apply(lambda r: _first_nonempty(r, PERSON_FIELDS), axis=1)
+    df["entitate_relevanta"] = df.apply(lambda r: _first_nonempty(r, ENTITY_FIELDS), axis=1)
+
+    value_num = []
+    for _, r in df.iterrows():
+        val = None
+        for f in VALUE_FIELDS:
+            if f in r and _safe_text(r.get(f)):
+                val = _to_float(r.get(f))
+                if val is not None:
                     break
+        value_num.append(val if val is not None else 0.0)
+    df["valoare_num"] = value_num
 
-        # Gasim primul [ si ultimul ] din text
-        start = full_text.find("[")
-        end   = full_text.rfind("]")
-        if start != -1 and end != -1:
-            full_text = full_text[start:end+1]
+    for dcol in DATE_FIELDS:
+        if dcol in df.columns:
+            df[dcol] = df[dcol].apply(_try_parse_date)
 
-        calls = json.loads(full_text)
-        if isinstance(calls, list):
-            return calls[:5]
-        return []
-
-    except json.JSONDecodeError:
-        return [{
-            "title":    "Nu s-au putut extrage apelurile automat",
-            "deadline": "—",
-            "budget":   "—",
-            "link":     sursa.get("url", "#"),
-            "status":   "Unknown",
-        }]
-    except Exception as e:
-        return [{
-            "title":    f"Eroare cautare: {str(e)[:80]}",
-            "deadline": "—",
-            "budget":   "—",
-            "link":     sursa.get("url", "#"),
-            "status":   "Unknown",
-        }]
-
-
-def _load_all_sources_progressive() -> dict:
-    """
-    Incarca apelurile pentru toate cele 10 surse, una dupa alta,
-    afisand progresul live. Returneaza dict {sursa_id: [calls]}.
-    """
-    results = {}
-    progress_box = st.empty()
-
-    for i, sursa in enumerate(SURSE_FIXE):
-        progress_box.markdown(
-            f"<div style='background:rgba(255,255,255,0.07);border:1px solid "
-            f"rgba(255,255,255,0.18);border-radius:10px;padding:12px 18px;'>"
-            f"<span style='color:rgba(255,255,255,0.70);font-size:0.88rem;'>"
-            f"🔍 {i+1}/{len(SURSE_FIXE)} — Caut apeluri: "
-            f"<b style='color:#ffffff;'>{sursa['nume']}</b>"
-            f"</span></div>",
-            unsafe_allow_html=True,
+    if "an_referinta" in df.columns:
+        df["an_referinta"] = df["an_referinta"].apply(
+            lambda x: int(float(x)) if _to_float(x) is not None else None
         )
-        results[sursa["id"]] = _extract_calls_for_source(sursa)
+    else:
+        df["an_referinta"] = None
 
-    progress_box.empty()
-    return results
-
-
-# =========================================================
-# UI HELPERS
-# =========================================================
-
-def _status_badge(status: str) -> str:
-    s = (status or "").lower()
-    if "open" in s or "deschis" in s:
-        return "🟢"
-    if "forthcoming" in s or "upcoming" in s or "viitor" in s:
-        return "🟡"
-    if "closed" in s or "inchis" in s:
-        return "🔴"
-    return "⚪"
+    return df
 
 
-def _render_calls(sursa_url: str, calls: list[dict]):
-    if not calls:
-        st.markdown(
-            "<div style='color:rgba(255,255,255,0.45);font-size:0.85rem;"
-            "padding:6px 0;'>Niciun apel activ gasit.</div>",
-            unsafe_allow_html=True,
+def _apply_global_filters(
+    df: pd.DataFrame,
+    selected_sources,
+    an_de_la,
+    an_pana_la,
+    status_text,
+    text_search,
+):
+    if df.empty:
+        return df
+
+    out = df.copy()
+
+    if selected_sources:
+        out = out[out["Sursa"].isin(selected_sources)]
+
+    if an_de_la is not None:
+        out = out[out["an_referinta"].fillna(-999999) >= int(an_de_la)]
+
+    if an_pana_la is not None:
+        out = out[out["an_referinta"].fillna(999999) <= int(an_pana_la)]
+
+    if status_text.strip():
+        needle = status_text.strip().lower()
+        out = out[out["status_rezolvat"].fillna("").astype(str).str.lower().str.contains(needle, na=False)]
+
+    if text_search.strip():
+        needle = text_search.strip().lower()
+
+        def _row_match(row):
+            for col in [
+                "cod_identificare",
+                "titlu_rezolvat",
+                "status_rezolvat",
+                "persoana_relevanta",
+                "entitate_relevanta",
+                "Sursa",
+                "Tip",
+                "Subtip",
+            ]:
+                if col in row.index and needle in _safe_text(row[col]).lower():
+                    return True
+            return False
+
+        out = out[out.apply(_row_match, axis=1)]
+
+    return out
+
+
+def _build_aggregate(df: pd.DataFrame, group_label: str, measure: str, top_n: int):
+    if df.empty:
+        return pd.DataFrame()
+
+    group_col = GROUP_DIMENSIONS[group_label]
+    work = df.copy()
+
+    if group_col not in work.columns:
+        work[group_col] = ""
+
+    work[group_col] = work[group_col].apply(_safe_text)
+    work[group_col] = work[group_col].replace("", "Necompletat")
+
+    if measure == "Număr înregistrări":
+        agg = (
+            work.groupby(group_col, dropna=False)
+            .size()
+            .reset_index(name="Valoare")
         )
+    else:
+        agg = (
+            work.groupby(group_col, dropna=False)["valoare_num"]
+            .sum()
+            .reset_index(name="Valoare")
+        )
+
+    agg = agg.sort_values("Valoare", ascending=False, kind="stable").reset_index(drop=True)
+
+    if top_n and len(agg) > top_n:
+        agg = agg.head(top_n).copy()
+
+    agg = agg.rename(columns={group_col: "Dimensiune"})
+    return agg
+
+
+def _export_excel_bytes(df_summary: pd.DataFrame, df_details: pd.DataFrame) -> bytes:
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        df_summary.to_excel(writer, sheet_name="Sumar", index=False)
+        df_details.to_excel(writer, sheet_name="Detalii", index=False)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def _prepare_detail_df(df: pd.DataFrame) -> pd.DataFrame:
+    if df.empty:
+        return df
+
+    cols = [
+        "Sursa",
+        "Tip",
+        "Subtip",
+        "cod_identificare",
+        "titlu_rezolvat",
+        "status_rezolvat",
+        "an_referinta",
+        "persoana_relevanta",
+        "entitate_relevanta",
+        "valoare_num",
+        "data_inceput",
+        "data_sfarsit",
+        "data_contract",
+        "data_apel",
+        "data_depozit_cerere",
+        "data_oficiala_acordare",
+    ]
+    cols = [c for c in cols if c in df.columns]
+
+    out = df[cols].copy()
+
+    for c in out.columns:
+        if pd.api.types.is_datetime64_any_dtype(out[c]):
+            out[c] = out[c].apply(lambda x: x.strftime("%d.%m.%Y") if pd.notna(x) else "")
+
+    if "valoare_num" in out.columns:
+        out["valoare_num"] = out["valoare_num"].apply(lambda x: _format_number_ro(x, 2) if pd.notna(x) else "")
+
+    out = out.rename(columns={
+        "Sursa": "SURSĂ",
+        "Tip": "TIP",
+        "Subtip": "SUBTIP",
+        "cod_identificare": "COD IDENTIFICARE",
+        "titlu_rezolvat": "TITLU / DENUMIRE / OBIECT",
+        "status_rezolvat": "STATUS",
+        "an_referinta": "AN REFERINȚĂ",
+        "persoana_relevanta": "PERSOANĂ",
+        "entitate_relevanta": "ENTITATE",
+        "valoare_num": "VALOARE",
+        "data_inceput": "DATA ÎNCEPUT",
+        "data_sfarsit": "DATA SFÂRȘIT",
+        "data_contract": "DATA CONTRACT",
+        "data_apel": "DATA APEL",
+        "data_depozit_cerere": "DATA DEPUNERE",
+        "data_oficiala_acordare": "DATA ACORDARE",
+    })
+
+    return out
+
+
+def _render_chart(df_summary: pd.DataFrame, chart_type: str, title: str):
+    if df_summary.empty:
         return
 
-    for call in calls:
-        title    = call.get("title", "—")
-        deadline = call.get("deadline", "—")
-        budget   = call.get("budget", "—")
-        link     = call.get("link") or sursa_url or "#"
-        status   = call.get("status", "")
-        badge    = _status_badge(status)
+    fig, ax = plt.subplots(figsize=(11, 5.5))
 
-        st.markdown(
-            f"<div style='background:rgba(255,255,255,0.06);border-left:3px solid "
-            f"rgba(255,255,255,0.28);border-radius:8px;padding:10px 14px;"
-            f"margin-bottom:7px;'>"
-            f"<div style='font-weight:700;color:#ffffff;font-size:0.95rem;'>"
-            f"{badge} {title}</div>"
-            f"<div style='color:rgba(255,255,255,0.65);font-size:0.82rem;margin-top:5px;'>"
-            f"📅 <b>{deadline}</b> &nbsp;|&nbsp; "
-            f"💰 {budget} &nbsp;|&nbsp; "
-            f"<a href='{link}' target='_blank' "
-            f"style='color:rgba(150,210,255,0.90);'>🔗 Link</a>"
-            f"</div></div>",
-            unsafe_allow_html=True,
+    x = df_summary["Dimensiune"].astype(str).tolist()
+    y = df_summary["Valoare"].tolist()
+
+    if chart_type == "Linie":
+        ax.plot(x, y, marker="o")
+    elif chart_type == "Pie":
+        ax.pie(y, labels=x, autopct="%1.1f%%")
+    else:
+        ax.bar(x, y)
+
+    ax.set_title(title)
+    ax.tick_params(axis="x", rotation=45)
+    fig.tight_layout()
+    st.pyplot(fig)
+    plt.close(fig)
+
+
+def render_tab3_rapoarte_analiza(supabase: Client):
+    st.markdown("## 📊 Rapoarte și analiză")
+    st.markdown(
+        "<div style='color:rgba(255,255,255,0.88);font-size:1.02rem;font-weight:600;"
+        "margin-bottom:0.85rem;'>Agregări, statistici, topuri și evoluții pe baza înregistrărilor existente.</div>",
+        unsafe_allow_html=True,
+    )
+
+    source_labels = [TABLE_CONFIG[t]["label"] for t in ALL_TABLES]
+
+    st.markdown(
+        "<div style='background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);"
+        "border-radius:14px;padding:14px 16px;margin-bottom:12px;'>",
+        unsafe_allow_html=True,
+    )
+
+    r1c1, r1c2 = st.columns(2)
+    with r1c1:
+        preset = st.selectbox(
+            "Raport presetat",
+            options=list(REPORT_PRESETS.keys()) + ["Personalizat"],
+            index=0,
+            key="tab3_preset",
         )
 
+    with r1c2:
+        selected_sources = st.multiselect(
+            "Surse incluse",
+            options=source_labels,
+            default=[],
+            placeholder="Gol = toate sursele",
+            key="tab3_sources",
+        )
 
-def _get_upt_profile_summary(supabase: Client) -> str:
-    parts = []
-    tables = {
-        "Internationale": "base_proiecte_internationale",
-        "PNCDI":          "base_proiecte_pncdi",
-        "FDI":            "base_proiecte_fdi",
-        "TERTI":          "base_contracte_terti",
-        "PI":             "base_prop_intelect",
-    }
-    for label, table in tables.items():
-        rows = safe_fetch(supabase, table, limit=50)
-        if rows:
-            parts.append(f"{label} ({len(rows)} inregistrari): {df_to_context(rows, max_rows=8)}")
-    return "\n\n".join(parts) if parts else "(profil indisponibil)"
+    r2c1, r2c2, r2c3, r2c4 = st.columns(4)
+    with r2c1:
+        an_de_la = st.number_input("An de la", min_value=1900, max_value=2100, value=None, step=1, key="tab3_an_de_la")
+    with r2c2:
+        an_pana_la = st.number_input("An până la", min_value=1900, max_value=2100, value=None, step=1, key="tab3_an_pana_la")
+    with r2c3:
+        status_text = st.text_input("Filtru status", value="", key="tab3_status").strip()
+    with r2c4:
+        text_search = st.text_input("Căutare generală", value="", key="tab3_search").strip()
 
+    if preset != "Personalizat":
+        preset_cfg = REPORT_PRESETS[preset]
+        default_group = preset_cfg["group_by"]
+        default_measure = preset_cfg["measure"]
+        default_top_n = preset_cfg["top_n"]
+        default_chart = preset_cfg["chart"]
+    else:
+        default_group = "Sursă"
+        default_measure = "Număr înregistrări"
+        default_top_n = 20
+        default_chart = "Bară"
 
-# =========================================================
-# RENDER PRINCIPAL
-# =========================================================
+    r3c1, r3c2, r3c3, r3c4 = st.columns(4)
+    with r3c1:
+        group_by_label = st.selectbox(
+            "Grupează după",
+            options=list(GROUP_DIMENSIONS.keys()),
+            index=list(GROUP_DIMENSIONS.keys()).index(default_group),
+            key="tab3_group_by",
+        )
+    with r3c2:
+        measure = st.selectbox(
+            "Măsură",
+            options=["Număr înregistrări", "Sumă valori"],
+            index=0 if default_measure == "Număr înregistrări" else 1,
+            key="tab3_measure",
+        )
+    with r3c3:
+        top_n = st.selectbox(
+            "Top rezultate",
+            options=[10, 15, 20, 30, 50, 100],
+            index=[10, 15, 20, 30, 50, 100].index(default_top_n if default_top_n in [10, 15, 20, 30, 50, 100] else 20),
+            key="tab3_top_n",
+        )
+    with r3c4:
+        chart_type = st.selectbox(
+            "Tip grafic",
+            options=["Bară", "Linie", "Pie"],
+            index=["Bară", "Linie", "Pie"].index(default_chart if default_chart in ["Bară", "Linie", "Pie"] else "Bară"),
+            key="tab3_chart_type",
+        )
 
-def render(supabase: Client = None):
-    st.subheader("🛰️ Radar Finantari")
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    a1, a2 = st.columns([1.2, 5.8])
+    with a1:
+        genereaza = st.button("📈 Generează raport", use_container_width=True, key="tab3_generate")
+
+    if genereaza:
+        with st.spinner("Se construiește raportul..."):
+            frames = []
+            for t in ALL_TABLES:
+                rows = _fetch_table_all(supabase, t, page_size=1000, max_rows=20000)
+                if rows:
+                    df_t = _rows_to_df(rows, t)
+                    if not df_t.empty:
+                        frames.append(df_t)
+
+            if not frames:
+                st.warning("Nu există date disponibile pentru raportare.")
+                return
+
+            df_all = pd.concat(frames, ignore_index=True, sort=False)
+            df_filtered = _apply_global_filters(
+                df=df_all,
+                selected_sources=selected_sources,
+                an_de_la=an_de_la,
+                an_pana_la=an_pana_la,
+                status_text=status_text,
+                text_search=text_search,
+            )
+
+            st.session_state["tab3_df_filtered"] = df_filtered.copy()
+            st.session_state["tab3_summary"] = _build_aggregate(
+                df_filtered, group_by_label, measure, top_n
+            )
+
+    if "tab3_df_filtered" not in st.session_state or "tab3_summary" not in st.session_state:
+        return
+
+    df_filtered = st.session_state["tab3_df_filtered"].copy()
+    df_summary = st.session_state["tab3_summary"].copy()
+
+    if df_filtered.empty or df_summary.empty:
+        st.info("Nu au fost identificate date pentru combinația selectată.")
+        return
+
+    total_records = len(df_filtered)
+    total_value = float(df_filtered["valoare_num"].fillna(0).sum()) if "valoare_num" in df_filtered.columns else 0.0
+    distinct_sources = df_filtered["Sursa"].nunique() if "Sursa" in df_filtered.columns else 0
+    distinct_years = df_filtered["an_referinta"].dropna().nunique() if "an_referinta" in df_filtered.columns else 0
+
+    st.divider()
+
+    k1, k2, k3, k4 = st.columns(4)
+    with k1:
+        st.metric("Total înregistrări", f"{total_records}")
+    with k2:
+        st.metric("Total valori", _format_number_ro(total_value, 2))
+    with k3:
+        st.metric("Surse distincte", f"{distinct_sources}")
+    with k4:
+        st.metric("Ani distincți", f"{distinct_years}")
+
+    st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
+
+    _render_chart(
+        df_summary,
+        chart_type=chart_type,
+        title=f"{preset} — {group_by_label} / {measure}" if preset != "Personalizat" else f"Raport personalizat — {group_by_label} / {measure}",
+    )
+
     st.markdown(
-        "<div style='color:rgba(255,255,255,0.85);font-size:0.95rem;margin-bottom:1rem;'>"
-        "Apeluri active din cele 10 surse de finantare — actualizate la fiecare deschidere a tab-ului. "
-        "Informatiile sunt afisate in limba originala a sursei."
+        "<div style='color:#ffffff;font-size:1.00rem;font-weight:800;margin-top:6px;margin-bottom:8px;'>"
+        "Tabel de sinteză"
         "</div>",
         unsafe_allow_html=True,
     )
 
-    # ── Incarcare progresiva la prima deschidere ──────────────────────────
-    if "radar_calls" not in st.session_state:
-        st.info("Se cauta apelurile active pentru cele 10 surse... (~30 secunde)", icon="🔍")
-        st.session_state["radar_calls"] = _load_all_sources_progressive()
-        st.rerun()
+    df_summary_display = df_summary.copy()
+    if measure == "Sumă valori":
+        df_summary_display["Valoare"] = df_summary_display["Valoare"].apply(lambda x: _format_number_ro(float(x), 2))
+    else:
+        df_summary_display["Valoare"] = df_summary_display["Valoare"].apply(lambda x: str(int(x)))
 
-    calls_data = st.session_state["radar_calls"]
+    df_summary_display = df_summary_display.rename(columns={
+        "Dimensiune": "DIMENSIUNE",
+        "Valoare": "VALOARE",
+    })
 
-    # Buton refresh
-    col_r, col_info, _ = st.columns([1, 3, 2])
-    with col_r:
-        if st.button("🔄 Actualizeaza", key="radar_refresh"):
-            for k in ("radar_calls", "radar_match_result", "radar_custom_result"):
-                st.session_state.pop(k, None)
-            st.rerun()
-    with col_info:
-        st.markdown(
-            "<span style='color:rgba(255,255,255,0.45);font-size:0.80rem;'>"
-            "Rezultatele sunt valabile pentru intreaga sesiune.</span>",
-            unsafe_allow_html=True,
-        )
-
-    st.divider()
-
-    # ── Cele 10 surse — colapsabile ───────────────────────────────────────
-    st.markdown(
-        "<div style='color:rgba(255,255,255,0.55);font-size:0.80rem;"
-        "font-weight:700;text-transform:uppercase;letter-spacing:0.06em;"
-        "margin-bottom:10px;'>Surse monitorizate</div>",
-        unsafe_allow_html=True,
+    st.dataframe(
+        df_summary_display,
+        use_container_width=True,
+        hide_index=True,
+        height=360,
     )
 
-    for sursa in SURSE_FIXE:
-        calls = calls_data.get(sursa["id"], [])
-        nr_open = sum(
-            1 for c in calls
-            if "open" in (c.get("status") or "").lower()
-        )
-        nr_total = len(calls)
-
-        if nr_open > 0:
-            badge_txt = f"🟢 {nr_open} deschis"
-            badge_col = "rgba(50,220,100,0.90)"
-        elif nr_total > 0:
-            badge_txt = f"🟡 {nr_total} in curand"
-            badge_col = "rgba(255,200,50,0.90)"
-        else:
-            badge_txt = "⚪ niciun apel"
-            badge_col = "rgba(255,255,255,0.35)"
-
-        with st.expander(f"{sursa['nume']}  —  {badge_txt}", expanded=False):
-            st.markdown(
-                f"<div style='color:rgba(255,255,255,0.55);font-size:0.82rem;"
-                f"margin-bottom:8px;'>{sursa['desc']}</div>",
-                unsafe_allow_html=True,
-            )
-            _render_calls(sursa["url"], calls)
-            st.markdown(
-                f"<div style='margin-top:8px;'>"
-                f"<a href='{sursa['url']}' target='_blank' "
-                f"style='color:rgba(150,210,255,0.75);font-size:0.80rem;'>"
-                f"🌐 Site oficial</a></div>",
-                unsafe_allow_html=True,
-            )
-
-    st.divider()
-
-    # ── Cautare sursa custom ──────────────────────────────────────────────
-    st.markdown(
-        "<div style='color:rgba(255,255,255,0.88);font-size:0.97rem;font-weight:700;"
-        "margin-bottom:4px;'>🔎 Alta sursa de finantare</div>",
-        unsafe_allow_html=True,
-    )
-    st.markdown(
-        "<div style='color:rgba(255,255,255,0.55);font-size:0.82rem;margin-bottom:8px;'>"
-        "Scrie denumirea unui program sau finantator si primesti apelurile active.</div>",
-        unsafe_allow_html=True,
-    )
-
-    col_inp, col_btn = st.columns([3, 1])
-    with col_inp:
-        sursa_custom = st.text_input(
-            "Sursa",
-            value="",
-            placeholder="Ex: Marie Curie, COST Actions, Erasmus+, Fond Bilateral...",
-            label_visibility="collapsed",
-            key="radar_custom_input",
-        ).strip()
-    with col_btn:
-        btn_custom = st.button("🔍 Cauta", key="radar_custom_go", use_container_width=True)
-
-    if btn_custom and sursa_custom:
-        with st.spinner(f"Caut apeluri pentru: {sursa_custom}..."):
-            sursa_temp = {
-                "id":    "custom",
-                "nume":  sursa_custom,
-                "desc":  "",
-                "url":   "",
-                "query": f"{sursa_custom} open calls funding deadline 2025",
-            }
-            st.session_state["radar_custom_result"] = {
-                "sursa": sursa_custom,
-                "calls": _extract_calls_for_source(sursa_temp),
-            }
-
-    if "radar_custom_result" in st.session_state:
-        res = st.session_state["radar_custom_result"]
-        st.markdown(
-            f"<div style='background:rgba(255,255,255,0.07);border:1px solid "
-            f"rgba(255,255,255,0.22);border-radius:10px;padding:12px 16px;margin-top:8px;'>"
-            f"<b style='color:#ffffff;'>Rezultate: {res['sursa']}</b>"
-            f"</div>",
-            unsafe_allow_html=True,
-        )
-        _render_calls("", res["calls"])
-
-    st.divider()
-
-    # ── AI Matching cu profilul UPT ───────────────────────────────────────
-    if supabase is not None:
-        st.markdown(
-            "<div style='color:rgba(255,255,255,0.88);font-size:0.97rem;font-weight:700;"
-            "margin-bottom:4px;'>🤖 Potrivire cu profilul UPT</div>",
-            unsafe_allow_html=True,
-        )
-        st.markdown(
-            "<div style='color:rgba(255,255,255,0.55);font-size:0.82rem;margin-bottom:8px;'>"
-            "AI analizeaza portofoliul real IDBDC si recomanda top 3 apeluri potrivite.</div>",
-            unsafe_allow_html=True,
+    with st.expander("Detalii înregistrări incluse în raport", expanded=False):
+        detail_df = _prepare_detail_df(df_filtered)
+        st.dataframe(
+            detail_df,
+            use_container_width=True,
+            hide_index=True,
+            height=480,
         )
 
-        if st.button("🤖 Analizeaza potrivirea", key="radar_match"):
-            with st.spinner("Analizez portofoliul UPT..."):
-                profile   = _get_upt_profile_summary(supabase)
-                opps_lines = []
-                for sursa in SURSE_FIXE:
-                    for c in calls_data.get(sursa["id"], []):
-                        opps_lines.append(
-                            f"[{sursa['nume']}] {c.get('title','?')} | "
-                            f"deadline: {c.get('deadline','?')} | status: {c.get('status','?')}"
-                        )
-                opps_text = "\n".join(opps_lines) or "(niciun apel gasit)"
-                msg = (
-                    f"Profilul de cercetare UPT (date reale IDBDC):\n{profile}\n\n"
-                    f"Apeluri active gasite:\n{opps_text}\n\n"
-                    f"Identifica TOP 3 apeluri cele mai potrivite pentru UPT, "
-                    f"cu justificare scurta bazata pe profilul real. Fii concis."
-                )
-                result = _call_claude(
-                    system_prompt=(
-                        "Esti expert in finantari de cercetare universitara. "
-                        "Raspunzi exclusiv in romana, concis si direct."
-                    ),
-                    user_message=msg,
-                    model=MODEL_FAST,
-                    max_tokens=700,
-                )
-            st.session_state["radar_match_result"] = result
+    export_summary = df_summary_display.copy()
+    export_details = _prepare_detail_df(df_filtered)
 
-        if "radar_match_result" in st.session_state:
-            st.markdown(
-                "<div style='background:rgba(255,255,255,0.12);border:1px solid "
-                "rgba(255,255,255,0.25);border-radius:12px;padding:14px 18px;margin-top:8px;'>"
-                "<b style='color:#ffffff;'>🤖 Recomandari AI pentru UPT:</b><br><br>"
-                f"<span style='color:rgba(255,255,255,0.90);'>"
-                f"{st.session_state['radar_match_result']}</span></div>",
-                unsafe_allow_html=True,
-            )
+    e1, e2 = st.columns(2)
+    with e1:
+        csv_data = export_summary.to_csv(index=False).encode("utf-8-sig")
+        st.download_button(
+            "⬇️ Export sumar CSV",
+            data=csv_data,
+            file_name="tab3_raport_sumar.csv",
+            mime="text/csv",
+            use_container_width=True,
+            key="tab3_export_csv",
+        )
 
-    st.markdown(
-        "<div style='color:rgba(255,255,255,0.35);font-size:0.76rem;margin-top:16px;'>"
-        "Informatiile sunt extrase automat de pe site-urile oficiale. "
-        "Verificati intotdeauna termenele si conditiile pe site-ul oficial inainte de depunere."
-        "</div>",
-        unsafe_allow_html=True,
-    )
+    with e2:
+        xlsx_data = _export_excel_bytes(export_summary, export_details)
+        st.download_button(
+            "⬇️ Export raport Excel",
+            data=xlsx_data,
+            file_name="tab3_raport_analiza.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+            key="tab3_export_xlsx",
+        )
