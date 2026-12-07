@@ -68,7 +68,7 @@ TABLE_CONFIG = {
         "categorie": "Evenimente",
         "subcategorie": "Științifice",
     },
-    "base_prop_intelect": {
+    "base_prop_industr": {
         "label": "💡 Proprietate Industrială",
         "categorie": "Proprietate Industrială",
         "subcategorie": "PI",
