@@ -1,10 +1,15 @@
 # =========================================================
 # utils/display_config.py
-# VERSIUNE: 3.2
-# STATUS: CORECTAT - base_proiecte_noneu → base_proiecte_nonue
-#         în ALL_BASE_TABLES și TABLE_LABELS
-# DATA: 2026.06.11
+# VERSIUNE: 3.3
+# STATUS: CORECTAT - eliminat numele vechi base_prop_intelect
+# DATA: 2026.12.14
 # =========================================================
+# MODIFICĂRI VERSIUNEA 3.3:
+#   - TABLE_LABELS: "base_prop_intelect" → "base_prop_industr"
+#     (titlul "💡 Proprietate Industrială" lipsea pentru tabela nouă).
+#   - COL_LABELS_PER_TABLE: eliminat blocul vechi
+#     "base_prop_intelect" (blocul "base_prop_industr" exista deja).
+#
 # MODIFICĂRI VERSIUNEA 3.2:
 #   - ALL_BASE_TABLES: "base_proiecte_noneu" → "base_proiecte_nonue"
 #   - TABLE_LABELS: "base_proiecte_noneu" → "base_proiecte_nonue"
@@ -393,14 +398,6 @@ COL_LABELS_PER_TABLE = {
         "schema_de_finantare":     "SCHEMA DE FINANTARE",
         "website":                 "WEBSITE",
     },
-    "base_prop_intelect": {
-        "cod_identificare":       "NR. CERERE / BREVET",
-        "acronim_prop_intelect":  "FORMA DE PROTECTIE",
-        "titlul_proiect":         "TITLUL INVENTIEI / LUCRARII",
-        "data_depozit_cerere":    "DATA DEPUNERE LA OSIM",
-        "data_oficiala_acordare": "DATA ACORDARE",
-        "numar_oficial_acordare": "NR. OFICIAL ACORDARE",
-    },
     "base_prop_industr": {
         "denumire_categorie":          "CATEGORIE",
         "acronim_prop_industr":        "ACRONIM TIP PROPRIETATE",
@@ -465,7 +462,7 @@ TABLE_LABELS = {
     "base_proiecte_see":            "🔬 Proiect SEE",
     "base_proiecte_structurale":    "🔬 Proiect Structural",
     "base_evenimente_stiintifice":  "🎓 Eveniment Științific",
-    "base_prop_intelect":           "💡 Proprietate Intelectuală",
+    "base_prop_industr":            "💡 Proprietate Industrială",
     "com_date_financiare":          "💰 Date Financiare",
     "com_echipe_proiect":           "👥 Echipă",
     "com_aspecte_tehnice":          "🧪 Aspecte Tehnice",
