@@ -61,6 +61,9 @@ TABLE_KEYWORDS = {
                                      "manifestare", "congres"],
     "base_prop_industr":            ["brevet", "patent", "marca", "inventie",
                                      "proprietate intelectuala", "osim"],
+    "base_proiecte_see":            ["proiecte see", "proiectele see", "granturi see",
+                                     "norvegia", "spatiul economic european"],
+    "base_proiecte_structurale":    ["structural", "coeziune"],
 }
 
 # Tabele implicite când nu se detectează niciun keyword specific
@@ -82,6 +85,8 @@ TABLES_WITH_DATES = [
     "base_proiecte_internationale",
     "base_proiecte_interreg",
     "base_proiecte_nonue",
+    "base_proiecte_see",
+    "base_proiecte_structurale",
 ]
 
 # Câmpuri administrative — niciodată trimise la Claude ca context
