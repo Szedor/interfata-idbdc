@@ -53,7 +53,7 @@ TABLE_CONFIG = {
         "categorie": "Proiecte",
         "subcategorie": "INTERREG",
     },
-    "base_proiecte_noneu": {
+    "base_proiecte_nonue": {
         "label": "🌍 Proiecte NON-EU",
         "categorie": "Proiecte",
         "subcategorie": "NON-EU",
