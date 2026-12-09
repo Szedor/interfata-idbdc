@@ -41,7 +41,7 @@ def _get_profile_context(supabase: Client) -> str:
         "Proiecte PNRR":           "base_proiecte_pnrr",
         "Contracte TERTI":         "base_contracte_terti",
         "Contracte CEP":           "base_contracte_cep",
-        "Proprietate intelectuală":"base_prop_intelect",
+        "Proprietate intelectuală":"base_prop_industr",
     }
 
     for label, table in tables.items():
