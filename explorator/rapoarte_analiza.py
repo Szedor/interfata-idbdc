@@ -63,6 +63,11 @@ TABLE_CONFIG = {
         "categorie": "Proiecte",
         "subcategorie": "SEE",
     },
+    "base_proiecte_structurale": {
+        "label": "🔬 Proiecte STRUCTURALE",
+        "categorie": "Proiecte",
+        "subcategorie": "STRUCTURALE",
+    },
     "base_evenimente_stiintifice": {
         "label": "🎓 Evenimente Științifice",
         "categorie": "Evenimente",
