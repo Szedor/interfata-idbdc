@@ -131,8 +131,7 @@ def _build_temporal_context(supabase: Client) -> str:
     for table in TABLES_WITH_DATES:
         try:
             res = supabase.table(table).select(
-                "cod_identificare,titlu,titlul_proiect,titlu_proiect,"
-                "denumire,obiect_contract,data_inceput,data_sfarsit"
+                "*"
             ).not_.is_("data_inceput", "null").not_.is_("data_sfarsit", "null").limit(500).execute()
             rows = res.data or []
         except Exception:
@@ -151,6 +150,7 @@ def _build_temporal_context(supabase: Client) -> str:
             titlu = (
                 r.get("titlu") or r.get("titlul_proiect") or r.get("titlu_proiect")
                 or r.get("denumire") or r.get("obiect_contract")
+                or r.get("obiectul_contractului")
                 or r.get("cod_identificare") or "—"
             )
             titlu = str(titlu)[:80]
