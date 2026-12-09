@@ -56,7 +56,7 @@ TABLE_KEYWORDS = {
     "base_proiecte_internationale": ["international", "horizon", "european", "ue ", "h2020",
                                      "erasmus", "cost ", "marie curie"],
     "base_proiecte_interreg":       ["interreg", "cooperare teritoriala"],
-    "base_proiecte_noneu":          ["noneu", "non-eu", "extra-european", "bilateral"],
+    "base_proiecte_nonue":          ["noneu", "non-eu", "extra-european", "bilateral"],
     "base_evenimente_stiintifice":  ["eveniment", "conferinta", "workshop", "simpozion",
                                      "manifestare", "congres"],
     "base_prop_industr":            ["brevet", "patent", "marca", "inventie",
@@ -81,7 +81,7 @@ TABLES_WITH_DATES = [
     "base_proiecte_pnrr",
     "base_proiecte_internationale",
     "base_proiecte_interreg",
-    "base_proiecte_noneu",
+    "base_proiecte_nonue",
 ]
 
 # Câmpuri administrative — niciodată trimise la Claude ca context
